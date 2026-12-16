@@ -38,8 +38,13 @@ Use Python's built-in `sqlite3` module for the MVP; no ORM is proposed.
 | --- | --- |
 | `users` | `id TEXT PRIMARY KEY`, `username TEXT NOT NULL UNIQUE` |
 | `boards` | `id INTEGER PRIMARY KEY`, `user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE` |
-| `columns` | `id TEXT PRIMARY KEY`, `board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE`, `title TEXT NOT NULL`, `position INTEGER NOT NULL CHECK(position >= 0)`, `UNIQUE(board_id, position)` |
-| `cards` | `id TEXT PRIMARY KEY`, `column_id TEXT NOT NULL REFERENCES columns(id) ON DELETE CASCADE`, `title TEXT NOT NULL`, `details TEXT NOT NULL`, `position INTEGER NOT NULL CHECK(position >= 0)`, `UNIQUE(column_id, position)` |
+| `columns` | `board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE`, `id TEXT NOT NULL`, `title TEXT NOT NULL`, `position INTEGER NOT NULL CHECK(position >= 0)`, `PRIMARY KEY(board_id, id)`, `UNIQUE(board_id, position)` |
+| `cards` | `board_id INTEGER NOT NULL`, `id TEXT NOT NULL`, `column_id TEXT NOT NULL`, `title TEXT NOT NULL`, `details TEXT NOT NULL`, `position INTEGER NOT NULL CHECK(position >= 0)`, `PRIMARY KEY(board_id, id)`, `UNIQUE(board_id, column_id, position)`, `FOREIGN KEY(board_id, column_id) REFERENCES columns(board_id, id) ON DELETE CASCADE` |
+
+Column and card IDs are unique within a board, not globally, so every user's
+board can be seeded from the same initial board. Schema version 1 used global
+IDs; migration 2 rebuilds the `columns` and `cards` tables and keeps their
+data.
 
 `boards.user_id` being unique enforces at most one board per user. The five
 fixed columns are seeded when a user's board is created; API validation keeps
@@ -66,9 +71,10 @@ the application supports multiple authenticated users.
 - Store it at `/data/kanban.sqlite3` in the container.
 - Mount a named Docker volume at `/data` so data survives container rebuilds
   and restarts.
-- Use `PRAGMA user_version` to track the database schema version. Create the
-  initial schema transactionally when the version is zero; apply numbered,
-  forward-only SQL migrations for later versions.
+- Use `PRAGMA user_version` to track the database schema version. Migrations
+  are numbered and forward-only (`MIGRATIONS` in `backend/database.py`). A new
+  database runs all of them; an existing one runs those after its version. All
+  pending migrations run in one transaction.
 - Use a temporary database path in backend tests so tests do not touch the
   developer's persistent database.
 
@@ -80,6 +86,10 @@ An unknown board, column, or card ID should return a clear not-found error;
 invalid board data should return a validation error. Do not partially apply
 multi-card updates: validate the whole operation and commit it in one
 transaction.
+
+An AI board update is applied only if the stored board still matches the board
+sent to the AI. Otherwise the API returns 409 and leaves the board unchanged,
+so edits made while the AI was working are never overwritten.
 
 ## Decisions requested
 

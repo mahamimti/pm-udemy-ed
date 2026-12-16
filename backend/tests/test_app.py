@@ -7,6 +7,13 @@ from fastapi.testclient import TestClient
 import httpx
 
 from app import create_app
+from database import (
+    INITIAL_BOARD_PATH,
+    MIGRATIONS,
+    get_board,
+    initialize_database,
+    replace_board,
+)
 from openrouter import OpenRouterClient
 
 
@@ -249,6 +256,10 @@ def test_ai_chat_noop_includes_board_and_history(tmp_path: Path) -> None:
             {"response": "Still no changes.", "board": None},
         ],
     )
+    history = [
+        {"role": "user", "content": "What should I work on?"},
+        {"role": "assistant", "content": "No changes needed."},
+    ]
     with TestClient(app) as test_client:
         first = test_client.post(
             "/api/ai/chat",
@@ -256,15 +267,18 @@ def test_ai_chat_noop_includes_board_and_history(tmp_path: Path) -> None:
         )
         second = test_client.post(
             "/api/ai/chat",
-            json={"question": "Summarize the board."},
+            json={"question": "Summarize the board.", "history": history},
         )
 
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["board"] == second.json()["board"]
+    assert len(calls[0]["messages"]) == 2
     request_messages = calls[1]["messages"]
-    assert {"role": "user", "content": "What should I work on?"} in request_messages
-    assert {"role": "assistant", "content": "No changes needed."} in request_messages
+    assert request_messages[1:] == [
+        *history,
+        {"role": "user", "content": "Summarize the board."},
+    ]
     assert "Current board:" in request_messages[0]["content"]
     response_schema = calls[1]["response_format"]["json_schema"]["schema"]
     assert response_schema["required"] == ["response", "board"]
@@ -435,3 +449,139 @@ def test_ai_chat_rejects_invalid_board_without_partial_change(
 
     assert response.status_code == 422
     assert persisted == original
+
+
+def test_ai_chat_rejects_history_over_the_limit(tmp_path: Path) -> None:
+    app, calls = mock_ai_app(tmp_path, [])
+    history = [{"role": "user", "content": "Hello"}] * 21
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/api/ai/chat",
+            json={"question": "Hi", "history": history},
+        )
+
+    assert response.status_code == 422
+    assert calls == []
+
+
+def test_ai_chat_does_not_overwrite_concurrent_board_edits(tmp_path: Path) -> None:
+    database_path = tmp_path / "conflict.sqlite3"
+
+    def handle_request(_: httpx.Request) -> httpx.Response:
+        concurrent = get_board(database_path)
+        concurrent.columns[0].title = "Edited meanwhile"
+        replace_board(concurrent, database_path)
+        ai_board = get_board(database_path).model_dump()
+        ai_board["columns"][0]["title"] = "Changed by AI"
+        content = {"response": "Renamed.", "board": json.dumps(ai_board)}
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(content)}}]},
+        )
+
+    openrouter = OpenRouterClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handle_request),
+    )
+    with TestClient(
+        create_app(database_path, openrouter_client=openrouter)
+    ) as test_client:
+        response = test_client.post("/api/ai/chat", json={"question": "Rename"})
+        board = test_client.get("/api/board").json()
+
+    assert response.status_code == 409
+    assert "changed" in response.json()["detail"]
+    assert board["columns"][0]["title"] == "Edited meanwhile"
+
+
+def test_blank_column_title_is_rejected(client: TestClient) -> None:
+    board = client.get("/api/board").json()
+    board["columns"][0]["title"] = ""
+
+    assert client.put("/api/board", json=board).status_code == 422
+    assert client.get("/api/board").json()["columns"][0]["title"] == "Backlog"
+
+
+def test_openrouter_error_message_is_reported(tmp_path: Path) -> None:
+    def handle_request(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={"error": {"message": "This model is unavailable.", "code": 404}},
+        )
+
+    openrouter = OpenRouterClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handle_request),
+    )
+    with TestClient(
+        create_app(tmp_path / "upstream.sqlite3", openrouter_client=openrouter)
+    ) as test_client:
+        response = test_client.post("/api/ai/test", json={"prompt": "2+2"})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "OpenRouter returned HTTP 404. This model is unavailable."
+    )
+    assert "test-key" not in response.text
+
+
+def test_boards_of_different_users_can_share_ids(
+    client: TestClient, database_path: Path
+) -> None:
+    with sqlite3.connect(database_path) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("INSERT INTO users (id, username) VALUES ('u2', 'u2')")
+        board_id = connection.execute(
+            "INSERT INTO boards (user_id) VALUES ('u2')"
+        ).lastrowid
+        connection.execute(
+            "INSERT INTO columns (board_id, id, title, position) "
+            "VALUES (?, 'col-backlog', 'Backlog', 0)",
+            (board_id,),
+        )
+        connection.execute(
+            "INSERT INTO cards (board_id, id, column_id, title, details, position) "
+            "VALUES (?, 'card-1', 'col-backlog', 'Other user card', '', 0)",
+            (board_id,),
+        )
+
+    assert client.get("/api/board").json()["cards"]["card-1"]["title"] != (
+        "Other user card"
+    )
+
+
+def test_version_1_database_is_migrated_with_its_data(tmp_path: Path) -> None:
+    database_path = tmp_path / "v1.sqlite3"
+    initial = json.loads(INITIAL_BOARD_PATH.read_text(encoding="utf-8"))
+    with sqlite3.connect(database_path) as connection:
+        for statement in MIGRATIONS[0]:
+            connection.execute(statement)
+        connection.execute("INSERT INTO users VALUES ('mvp-user', 'user')")
+        board_id = connection.execute(
+            "INSERT INTO boards (user_id) VALUES ('mvp-user')"
+        ).lastrowid
+        for position, column in enumerate(initial["columns"]):
+            connection.execute(
+                "INSERT INTO columns VALUES (?, ?, ?, ?)",
+                (column["id"], board_id, f"Old {column['title']}", position),
+            )
+            for card_position, card_id in enumerate(column["cardIds"]):
+                card = initial["cards"][card_id]
+                connection.execute(
+                    "INSERT INTO cards VALUES (?, ?, ?, ?, ?)",
+                    (card_id, column["id"], card["title"], card["details"],
+                     card_position),
+                )
+        connection.execute("PRAGMA user_version = 1")
+
+    initialize_database(database_path)
+    board = get_board(database_path)
+
+    assert [column.title for column in board.columns] == [
+        f"Old {column['title']}" for column in initial["columns"]
+    ]
+    assert [column.cardIds for column in board.columns] == [
+        column["cardIds"] for column in initial["columns"]
+    ]
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2

@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -15,7 +15,7 @@ class Column(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1)
-    title: str
+    title: str = Field(min_length=1)
     cardIds: list[str]
 
 
@@ -46,10 +46,21 @@ class BoardData(BaseModel):
         return self
 
 
+MAX_CHAT_HISTORY = 20
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1)
+
+
 class AIChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1)
+    history: list[ChatMessage] = Field(default=[], max_length=MAX_CHAT_HISTORY)
 
 
 class AIChatResponse(BaseModel):

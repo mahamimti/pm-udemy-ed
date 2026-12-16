@@ -1,12 +1,19 @@
 import type { BoardData } from "@/lib/kanban";
 
+export const MAX_CHAT_HISTORY = 20;
+
+const requestError = async (response: Response, action: string) => {
+  const body = await response.json().catch(() => null);
+  const detail = typeof body?.detail === "string" ? ` ${body.detail}` : "";
+  return new Error(`${action} failed (HTTP ${response.status}).${detail}`);
+};
+
 export const getBoard = async (): Promise<BoardData> => {
   const response = await fetch("/api/board");
   if (!response.ok) {
-    throw new Error(`Loading the board failed (HTTP ${response.status}).`);
+    throw await requestError(response, "Loading the board");
   }
-  const board: BoardData = await response.json();
-  return board;
+  return response.json();
 };
 
 export const putBoard = async (board: BoardData): Promise<BoardData> => {
@@ -16,10 +23,9 @@ export const putBoard = async (board: BoardData): Promise<BoardData> => {
     body: JSON.stringify(board),
   });
   if (!response.ok) {
-    throw new Error(`Saving the board failed (HTTP ${response.status}).`);
+    throw await requestError(response, "Saving the board");
   }
-  const savedBoard: BoardData = await response.json();
-  return savedBoard;
+  return response.json();
 };
 
 export type AIChatMessage = {
@@ -33,15 +39,19 @@ export type AIChatResult = {
 };
 
 export const sendAIChat = async (
-  question: string
+  question: string,
+  history: AIChatMessage[]
 ): Promise<AIChatResult> => {
   const response = await fetch("/api/ai/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({
+      question,
+      history: history.slice(-MAX_CHAT_HISTORY),
+    }),
   });
   if (!response.ok) {
-    throw new Error(`AI request failed (HTTP ${response.status}).`);
+    throw await requestError(response, "AI request");
   }
   return response.json();
 };

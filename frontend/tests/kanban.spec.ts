@@ -57,6 +57,7 @@ test("saves a renamed column and restores it after refresh", async ({
   await signIn(page);
   const firstColumn = page.locator('[data-testid^="column-"]').first();
   await firstColumn.getByLabel("Column title").fill("Ready");
+  await firstColumn.getByLabel("Column title").press("Enter");
 
   await expect
     .poll(async () => {
@@ -100,7 +101,7 @@ test("moves a card between columns", async ({ page }) => {
   await page.goto("/");
   await signIn(page);
   const card = page.getByTestId("card-card-1");
-  const targetColumn = page.getByTestId("column-col-review");
+  const targetColumn = page.getByTestId("column-col-progress");
   const cardBox = await card.boundingBox();
   const columnBox = await targetColumn.boundingBox();
   if (!cardBox || !columnBox) {
@@ -166,6 +167,7 @@ test("moves a card into an empty column", async ({ page, request }) => {
   await signIn(page);
   const card = page.getByTestId("card-card-4");
   const targetColumn = page.getByTestId("column-col-discovery");
+  await targetColumn.scrollIntoViewIfNeeded();
   const cardBox = await card.boundingBox();
   const columnBox = await targetColumn.boundingBox();
   if (!cardBox || !columnBox) {
@@ -186,4 +188,45 @@ test("moves a card into an empty column", async ({ page, request }) => {
   await expect(targetColumn.getByTestId("card-card-4")).toBeVisible();
   await page.reload();
   await expect(targetColumn.getByTestId("card-card-4")).toBeVisible();
+});
+
+test("edits a card and keeps the edit after refresh", async ({ page }) => {
+  await page.goto("/");
+  await signIn(page);
+  const card = page.getByTestId("card-card-1");
+  await card.getByRole("button", { name: "Edit Align roadmap themes" }).click();
+  await card.getByLabel("Card title").fill("Roadmap themes agreed");
+  await card.getByLabel("Card details").fill("Signed off by the team.");
+  const saveResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/board") &&
+      response.request().method() === "PUT"
+  );
+  await card.getByRole("button", { name: "Save" }).click();
+  await saveResponse;
+
+  await page.reload();
+  await expect(page.getByTestId("card-card-1")).toContainText(
+    "Roadmap themes agreed"
+  );
+  await expect(page.getByTestId("card-card-1")).toContainText(
+    "Signed off by the team."
+  );
+});
+
+test("fits a phone screen with the board scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await signIn(page);
+
+  const pageOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth
+  );
+  expect(pageOverflow).toBe(0);
+
+  const lastColumn = page.locator('[data-testid^="column-"]').last();
+  await expect(lastColumn).not.toBeInViewport();
+  await lastColumn.scrollIntoViewIfNeeded();
+  await expect(lastColumn).toBeInViewport();
+  await expect(page.getByLabel("Ask the AI")).toBeAttached();
 });

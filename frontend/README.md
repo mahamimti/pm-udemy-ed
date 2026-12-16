@@ -14,4 +14,4 @@ npm run test:unit
 npm run test:e2e
 ```
 
-Start the Docker app from the repository root before running browser tests.
+Browser tests start their own Docker app on port 8001. Docker must be running.

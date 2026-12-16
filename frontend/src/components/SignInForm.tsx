@@ -17,8 +17,8 @@ export const SignInForm = ({ onSignIn }: SignInFormProps) => {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-6 py-12">
-      <section className="w-full max-w-md rounded-[32px] border border-[var(--stroke)] bg-white/90 p-8 shadow-[var(--shadow)]">
+    <main className="flex min-h-dvh items-center justify-center px-4 py-12 sm:px-6">
+      <section className="w-full max-w-md rounded-[32px] border border-[var(--stroke)] bg-white/90 p-6 shadow-[var(--shadow)] sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
           Single Board Kanban
         </p>

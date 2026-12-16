@@ -13,7 +13,7 @@
 - [x] Part 8 is complete.
 - [x] Part 9 is complete.
 - [x] Part 10 is complete.
-- [ ] Part 11 is complete.
+- [x] Part 11 is complete.
 
 The plan is ordered so that each part has a working, tested checkpoint before
 the next part begins.
@@ -377,16 +377,16 @@ updates.
 ## Part 11: Manual Card Editing
 
 Let the user edit a card's title and details directly on the board, as the
-business requirements state. Today cards can only be edited through AI chat.
+business requirements state.
 
 ### Checklist
 
-- [ ] Add an edit action to each card that opens title and details inputs in place.
-- [ ] Save edits through the existing board replacement API.
-- [ ] Allow cancelling an edit without changing the card.
-- [ ] Reject an empty title, matching the add-card form.
-- [ ] Keep drag and drop disabled for a card while it is being edited.
-- [ ] Update `frontend/AGENTS.md` to describe card editing.
+- [x] Add an edit action to each card that opens title and details inputs in place.
+- [x] Save edits through the existing board replacement API.
+- [x] Allow cancelling an edit without changing the card.
+- [x] Reject an empty title, matching the add-card form.
+- [x] Keep drag and drop disabled for a card while it is being edited.
+- [x] Update `frontend/AGENTS.md` to describe card editing.
 
 ### Tests
 

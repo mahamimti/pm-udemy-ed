@@ -33,14 +33,93 @@ describe("KanbanBoard", () => {
     expect(getBoard).toHaveBeenCalledOnce();
   });
 
-  it("renames a column", async () => {
+  it("renames a column once, when editing finishes", async () => {
     renderBoard();
     const column = await getFirstColumn();
     const input = within(column).getByLabelText("Column title");
     await userEvent.clear(input);
     await userEvent.type(input, "New Name");
-    expect(input).toHaveValue("New Name");
-    await waitFor(() => expect(putBoard).toHaveBeenCalled());
+    expect(putBoard).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(putBoard).toHaveBeenCalledOnce());
+    expect(vi.mocked(putBoard).mock.calls[0][0].columns[0].title).toBe(
+      "New Name"
+    );
+    expect(within(column).getByLabelText("Column title")).toHaveValue(
+      "New Name"
+    );
+  });
+
+  it("restores a blank or cancelled column title without saving", async () => {
+    renderBoard();
+    const column = await getFirstColumn();
+    const input = within(column).getByLabelText("Column title");
+
+    await userEvent.clear(input);
+    await userEvent.tab();
+    expect(input).toHaveValue("Backlog");
+
+    await userEvent.type(input, " changed");
+    await userEvent.keyboard("{Escape}");
+    expect(input).toHaveValue("Backlog");
+    expect(putBoard).not.toHaveBeenCalled();
+  });
+
+  it("edits a card's title and details", async () => {
+    renderBoard();
+    const column = await getFirstColumn();
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Edit Align roadmap themes" })
+    );
+    const title = within(column).getByLabelText("Card title");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Edited title");
+    const details = within(column).getByLabelText("Card details");
+    await userEvent.clear(details);
+    await userEvent.type(details, "Edited details");
+    await userEvent.click(within(column).getByRole("button", { name: "Save" }));
+
+    expect(within(column).getByText("Edited title")).toBeInTheDocument();
+    expect(within(column).getByText("Edited details")).toBeInTheDocument();
+    await waitFor(() => expect(putBoard).toHaveBeenCalledOnce());
+    expect(vi.mocked(putBoard).mock.calls[0][0].cards["card-1"]).toEqual({
+      id: "card-1",
+      title: "Edited title",
+      details: "Edited details",
+    });
+  });
+
+  it("cancels a card edit without changes", async () => {
+    renderBoard();
+    const column = await getFirstColumn();
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Edit Align roadmap themes" })
+    );
+    await userEvent.type(within(column).getByLabelText("Card title"), " x");
+    await userEvent.click(within(column).getByRole("button", { name: "Cancel" }));
+
+    expect(within(column).getByText("Align roadmap themes")).toBeInTheDocument();
+    expect(putBoard).not.toHaveBeenCalled();
+  });
+
+  it("rolls back a card edit when saving fails", async () => {
+    vi.mocked(putBoard).mockRejectedValueOnce(
+      new Error("Saving the board failed (HTTP 503).")
+    );
+    renderBoard();
+    const column = await getFirstColumn();
+    await userEvent.click(
+      within(column).getByRole("button", { name: "Edit Align roadmap themes" })
+    );
+    const title = within(column).getByLabelText("Card title");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Lost edit");
+    await userEvent.click(within(column).getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 503");
+    expect(within(column).getByText("Align roadmap themes")).toBeInTheDocument();
+    expect(within(column).queryByText("Lost edit")).not.toBeInTheDocument();
   });
 
   it("adds and removes a card", async () => {
@@ -136,6 +215,58 @@ describe("KanbanBoard", () => {
     expect(
       await screen.findByText("The board looks ready.")
     ).toBeInTheDocument();
+    expect(sendAIChat).toHaveBeenLastCalledWith("Summarize the board", []);
+
+    vi.mocked(sendAIChat).mockResolvedValueOnce({
+      response: "Nothing else.",
+      board: structuredClone(initialData),
+    });
+    await userEvent.type(screen.getByLabelText("Ask the AI"), "Anything else?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Nothing else.")).toBeInTheDocument();
+    expect(sendAIChat).toHaveBeenLastCalledWith("Anything else?", [
+      { role: "user", content: "Summarize the board" },
+      { role: "assistant", content: "The board looks ready." },
+    ]);
+  });
+
+  it("locks the board while the AI works and waits for pending saves", async () => {
+    let resolveSave: (board: BoardData) => void = () => {};
+    vi.mocked(putBoard).mockImplementationOnce(
+      (board) =>
+        new Promise((resolve) => {
+          resolveSave = () => resolve(structuredClone(board));
+        })
+    );
+    let resolveChat: () => void = () => {};
+    vi.mocked(sendAIChat).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveChat = () =>
+            resolve({ response: "Done.", board: structuredClone(initialData) });
+        })
+    );
+    renderBoard();
+    const column = await getFirstColumn();
+    const input = within(column).getByLabelText("Column title");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Renamed{Enter}");
+
+    await userEvent.type(screen.getByLabelText("Ask the AI"), "Help");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(
+      within(column).getByRole("button", { name: /add a card/i })
+    ).toBeDisabled();
+    expect(sendAIChat).not.toHaveBeenCalled();
+
+    await act(async () => resolveSave(structuredClone(initialData)));
+    await waitFor(() => expect(sendAIChat).toHaveBeenCalledOnce());
+
+    await act(async () => resolveChat());
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(
+      within(column).getByRole("button", { name: /add a card/i })
+    ).toBeEnabled();
   });
 
   it("refreshes the board from a chat response", async () => {

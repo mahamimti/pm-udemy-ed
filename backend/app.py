@@ -7,7 +7,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from database import DATABASE_PATH, get_board, initialize_database, replace_board
+from database import (
+    DATABASE_PATH,
+    BoardConflictError,
+    get_board,
+    initialize_database,
+    replace_board,
+)
 from models import AIChatRequest, AIChatResponse, BoardData
 from openrouter import (
     OpenRouterClient,
@@ -32,7 +38,6 @@ def create_app(
 
     application = FastAPI(title="Project Management MVP", lifespan=lifespan)
     ai_client = openrouter_client or OpenRouterClient()
-    conversation_history: dict[str, list[dict[str, str]]] = {}
     static_dir = Path(__file__).parent / "static"
 
     @application.get("/api/health")
@@ -71,7 +76,6 @@ def create_app(
     @application.post("/api/ai/chat")
     def chat(request: AIChatRequest) -> dict:
         board = get_board(database_path)
-        history = conversation_history.setdefault("mvp-user", [])
         system_prompt = (
             "You are a Kanban board assistant. Return only a JSON object with "
             '"response" and "board". Board must be null for no change, or a '
@@ -88,7 +92,7 @@ def create_app(
                     f"{board.model_dump_json()}"
                 ),
             },
-            *history,
+            *(message.model_dump() for message in request.history),
             {"role": "user", "content": request.question},
         ]
         response_format = {
@@ -149,13 +153,13 @@ def create_app(
                     detail="The AI returned an invalid board update.",
                 ) from error
             try:
-                replace_board(updated_board, database_path)
+                replace_board(updated_board, database_path, expected_board=board)
+            except BoardConflictError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
             except (ValueError, LookupError) as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
             resulting_board = updated_board
 
-        history.append({"role": "user", "content": request.question})
-        history.append({"role": "assistant", "content": parsed.response})
         return {
             "response": parsed.response,
             "board": resulting_board.model_dump(),

@@ -1,9 +1,12 @@
+import logging
 import os
 from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
 
+
+logger = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free"
@@ -87,9 +90,15 @@ class OpenRouterClient:
             ) from error
 
         if response.is_error:
-            raise OpenRouterUpstreamError(
-                f"OpenRouter returned HTTP {response.status_code}."
-            )
+            message = f"OpenRouter returned HTTP {response.status_code}."
+            try:
+                upstream_message = response.json()["error"]["message"]
+            except (KeyError, TypeError, ValueError):
+                upstream_message = None
+            if isinstance(upstream_message, str) and upstream_message:
+                message = f"{message} {upstream_message}"
+            logger.warning(message)
+            raise OpenRouterUpstreamError(message)
 
         try:
             content = response.json()["choices"][0]["message"]["content"]

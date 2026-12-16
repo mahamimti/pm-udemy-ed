@@ -19,9 +19,9 @@ npm run test:e2e
 npm run test:all
 ```
 
-`npm run dev` starts the Next.js development server. The browser test suite
-targets the Docker app at port 8000, so start it from the repository root
-before running `npm run test:e2e`.
+`npm run dev` starts the Next.js development server. `npm run test:e2e` builds
+and starts its own Docker app (Compose project `pm-test`, port 8001, separate
+volume), so it never touches the board in the app on port 8000.
 
 ## Application structure
 
@@ -38,7 +38,8 @@ before running `npm run test:e2e`.
   optimistic UI updates and board interactions.
 - `src/components/KanbanColumn.tsx` renders a fixed column, its cards, rename
   input, and add-card form.
-- `src/components/KanbanCard.tsx` renders a draggable card and remove action.
+- `src/components/KanbanCard.tsx` renders a draggable card with edit and
+  remove actions, and the in-place edit form.
 - `src/components/KanbanCardPreview.tsx` renders the drag overlay.
 - `src/components/NewCardForm.tsx` owns the add-card form's open state.
 - `src/components/AIChatSidebar.tsx` renders the AI chat messages, composer,
@@ -53,8 +54,11 @@ The backend seeds the initial board; `src/lib/kanban.ts` defines the matching
 board types and movement helpers.
 
 - The board has five fixed columns.
-- Column titles are editable in place.
+- Column titles are editable in place. A rename saves on blur or Enter;
+  Escape or a blank title restores the previous title.
 - Cards can be added to a column.
+- Card titles and details can be edited in place. Dragging is off for a card
+  while it is being edited.
 - Cards can be removed.
 - Cards can be reordered in a column or moved between columns with drag and
   drop.
@@ -64,6 +68,9 @@ board types and movement helpers.
 - Signed-in state is stored as a marker in `sessionStorage`; credentials are
   not stored. This client-side check is a demo gate, not security.
 - The signed-in board includes an AI chat sidebar backed by `POST /api/ai/chat`.
+  The sidebar sends its visible messages (up to 20) as history. While the AI
+  is working, pending saves finish first and the board is read-only.
+- Error messages include the backend's `detail` when it has one.
 
 ## Data model
 
@@ -79,18 +86,20 @@ card ID and a target card or column ID, then returns a new ordered column array.
 ## Testing
 
 - `src/lib/kanban.test.ts` tests card movement helpers.
-- `src/components/KanbanBoard.test.tsx` tests board loading, rename, add,
-  remove, API error behavior, and the AI chat sidebar.
+- `src/components/KanbanBoard.test.tsx` tests board loading, rename, card
+  add, edit, and remove, API error behavior, and the AI chat sidebar,
+  including history and the read-only lock.
 - `src/components/AuthGate.test.tsx` tests sign-in, invalid credentials,
   session restoration, and log-out.
 - `tests/kanban.spec.ts` tests sign-in, session persistence, log-out, board
-  loading, rename, add-card, drag-and-drop, API-backed persistence, and AI
-  chat board refresh (with a mocked chat response) in Chromium. These tests
-  reset the running app's board to `initialData`.
+  loading, rename, add-card, card editing, drag-and-drop (including into an
+  empty column), API-backed persistence, and AI chat board refresh (with a
+  mocked chat response) in Chromium. Tests reset the test app's board to
+  `initialData` and run one at a time.
 - `src/test/setup.ts` configures the Vitest DOM environment.
 - `vitest.config.ts` runs source tests in jsdom and aliases `@` to `src`.
-- `playwright.config.ts` runs Chromium against the Docker app at
-  `http://127.0.0.1:8000` by default. Start Docker before running browser tests.
+- `playwright.config.ts` starts the `pm-test` Docker app on port 8001 and runs
+  Chromium against it. Docker must be running.
 
 Keep unit tests focused on pure logic and component behavior. Keep browser
 tests focused on workflows that require a real page and pointer interaction.

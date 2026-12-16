@@ -9,9 +9,15 @@ import {
 
 type AIChatSidebarProps = {
   onBoardUpdate: (board: AIChatResult["board"]) => void;
+  onBusyChange: (isBusy: boolean) => void;
+  waitForSaves: () => Promise<void>;
 };
 
-export const AIChatSidebar = ({ onBoardUpdate }: AIChatSidebarProps) => {
+export const AIChatSidebar = ({
+  onBoardUpdate,
+  onBusyChange,
+  waitForSaves,
+}: AIChatSidebarProps) => {
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -28,10 +34,13 @@ export const AIChatSidebar = ({ onBoardUpdate }: AIChatSidebarProps) => {
     ]);
     setQuestion("");
     setIsSending(true);
+    onBusyChange(true);
     setError(null);
 
     try {
-      const result = await sendAIChat(trimmedQuestion);
+      // Pending board saves must reach the server before the AI reads it.
+      await waitForSaves();
+      const result = await sendAIChat(trimmedQuestion, messages);
       setMessages((current) => [
         ...current,
         { role: "assistant", content: result.response },
@@ -45,11 +54,12 @@ export const AIChatSidebar = ({ onBoardUpdate }: AIChatSidebarProps) => {
       );
     } finally {
       setIsSending(false);
+      onBusyChange(false);
     }
   };
 
   return (
-    <aside className="flex min-h-[420px] flex-col rounded-[28px] border border-[var(--stroke)] bg-white/85 p-5 shadow-[var(--shadow)] backdrop-blur lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)]">
+    <aside className="flex h-[28rem] flex-col rounded-3xl border border-[var(--stroke)] bg-white/85 p-5 shadow-[var(--shadow)] backdrop-blur lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)]">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[var(--primary-blue)]">
           AI Assistant
@@ -60,7 +70,7 @@ export const AIChatSidebar = ({ onBoardUpdate }: AIChatSidebarProps) => {
       </div>
 
       <div
-        className="mt-5 flex flex-1 flex-col gap-3 overflow-y-auto"
+        className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
         aria-label="Chat messages"
       >
         {messages.length === 0 ? (
@@ -73,8 +83,8 @@ export const AIChatSidebar = ({ onBoardUpdate }: AIChatSidebarProps) => {
             key={`${message.role}-${index}`}
             className={
               message.role === "user"
-                ? "ml-6 rounded-2xl bg-[var(--primary-blue)] px-4 py-3 text-sm text-white"
-                : "mr-6 rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--navy-dark)]"
+                ? "ml-6 whitespace-pre-wrap break-words rounded-2xl bg-[var(--primary-blue)] px-4 py-3 text-sm text-white"
+                : "mr-6 whitespace-pre-wrap break-words rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--navy-dark)]"
             }
           >
             {message.content}

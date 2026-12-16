@@ -20,6 +20,34 @@ is met except manual card editing. The most important risks are:
    thinking.
 3. The browser tests wipe the real board in the running app.
 
+## Fix status
+
+Updated 2026-12-16. All high and medium findings are addressed:
+
+- H1: fixed. The work is committed on the `mvp-implementation` branch.
+- H2: fixed. The board is read-only while the AI works, pending saves finish
+  before the question is sent, and the backend returns 409 instead of
+  overwriting a board that changed.
+- H3: fixed. `npm run test:e2e` starts a separate `pm-test` app on port 8001
+  with its own volume, and runs tests one at a time.
+- M1: fixed. The app is published on `127.0.0.1` only.
+- M2: fixed. Renames save on blur or Enter; blank titles are rejected by the
+  UI, the API, and the schema.
+- M3: fixed. The frontend sends up to 20 visible messages as history, and the
+  backend keeps no chat state.
+- M4: fixed. OpenRouter's error message is logged and shown in the UI.
+- M5: fixed. Schema version 2 scopes IDs per board; existing databases migrate
+  with their data.
+- M6: partly fixed. Vulnerabilities went from 27 to 7 (Next.js 16.5, React
+  19.3, in-range updates). The remaining 7 are in Vitest 3, a test-only tool;
+  fixing them needs Vitest 5 and Vite 8, a separate upgrade.
+- M7: fixed. Cards can be edited in place (Part 11).
+
+The Next.js 16.5 build also type-checks test files, which exposed missing
+Vitest type declarations; `src/test/setup.ts` now provides them.
+
+The low findings and nits below are still open.
+
 ## High
 
 ### H1. Almost all work is uncommitted
