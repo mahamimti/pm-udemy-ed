@@ -1,0 +1,7 @@
+.git
+.env
+frontend/node_modules
+frontend/.next
+frontend/out
+backend/.venv
+backend/static

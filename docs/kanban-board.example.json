@@ -1,0 +1,36 @@
+{
+  "columns": [
+    {
+      "id": "col-backlog",
+      "title": "Backlog",
+      "cardIds": ["card-1"]
+    },
+    {
+      "id": "col-discovery",
+      "title": "Discovery",
+      "cardIds": []
+    },
+    {
+      "id": "col-progress",
+      "title": "In Progress",
+      "cardIds": []
+    },
+    {
+      "id": "col-review",
+      "title": "Review",
+      "cardIds": []
+    },
+    {
+      "id": "col-done",
+      "title": "Done",
+      "cardIds": []
+    }
+  ],
+  "cards": {
+    "card-1": {
+      "id": "card-1",
+      "title": "Align roadmap themes",
+      "details": "Draft quarterly themes with impact statements and metrics."
+    }
+  }
+}
